@@ -127,7 +127,7 @@
 	TEST_ASSERT(data["targetUF"] != original_unique_features, "A species choice must update target feature DNA.")
 	var/obj/item/organ/tail/vulpkanin/target_tail = console.appearance_target.get_organ_slot(ORGAN_SLOT_EXTERNAL_TAIL)
 	TEST_ASSERT_EQUAL(target_tail.bodypart_overlay.sprite_datum.name, edit["value"], "The target's tail organ must follow its DNA.")
-	TEST_ASSERT_EQUAL(target_tail.tail_markings_overlay.tail_markings_key, target_tail.bodypart_overlay.sprite_datum.icon_state, "Tail markings must follow the new tail shape.")
+	TEST_ASSERT_EQUAL(target_tail.tail_markings_overlay.get_shape_key(), target_tail.bodypart_overlay.sprite_datum.icon_state, "Tail markings must follow the new tail shape.")
 	TEST_ASSERT(data["appearance"]["portrait"] != original_tail_portrait, "Changing the target tail must redraw its portrait.")
 	TEST_ASSERT(!("feature_vulpkanin_tail_markings" in data["appearance"]["catalog"]), "Straight target tails must hide unsupported markings, as in character creation.")
 	TEST_ASSERT_EQUAL(subject.dna.unique_features, original_unique_features, "The source feature DNA must stay unchanged.")
