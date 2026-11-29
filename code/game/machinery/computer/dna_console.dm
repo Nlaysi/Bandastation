@@ -129,10 +129,6 @@
 	/// Cooldown for the genetic makeup transfer actions.
 	COOLDOWN_DECLARE(enzyme_copy_timer)
 
-	/// Used for setting tgui data - Whether the connected DNA Scanner is usable
-	var/can_use_scanner = FALSE
-	/// Used for setting tgui data - Whether the current DNA Scanner occupant is viable for genetic modification
-	var/is_viable_occupant = FALSE
 	/// Used for setting tgui data - Whether Scramble DNA is ready
 	var/is_scramble_ready = FALSE
 	/// Used for setting tgui data - Whether JOKER algorithm is ready
@@ -141,16 +137,12 @@
 	var/is_injector_ready = FALSE
 	/// Used for setting tgui data - Is CRISPR ready?
 	var/is_crispr_ready = FALSE
-	/// Used for setting tgui data - Wheher an enzyme pulse operation is ongoing
-	var/is_pulsing = FALSE
 	/// Used for setting tgui data - Time until scramble is ready
 	var/time_to_scramble = 0
 	/// Used for setting tgui data - Time until joker is ready
 	var/time_to_joker = 0
 	/// Used for setting tgui data - Time until injectors are ready
 	var/time_to_injector = 0
-	/// Used for setting tgui data - Time until the enzyme pulse is complete
-	var/time_to_pulse = 0
 
 	/// Currently connected DNA Scanner
 	var/obj/machinery/dna_scannernew/connected_scanner = null
@@ -168,8 +160,6 @@
 	var/mob/living/carbon/human/dummy/appearance_target
 	/// Scanner subject that owns this draft; never keep the occupant alive through a draft.
 	var/datum/weakref/appearance_subject
-	/// Actual preference values decoded from the target, for validation of dependent features.
-	var/list/target_values
 	/// Original values and hashes allow reverting a choice without randomizing its encoding.
 	var/list/target_initial_values
 	var/target_initial_identity
@@ -286,15 +276,13 @@
 		CONNECT_TO_RND_SERVER_ROUNDSTART(stored_research, src)
 
 /obj/machinery/computer/dna_console/Destroy()
-	cancel_genetic_damage_pulse()
-	clear_appearance_target()
+	set_connected_scanner(null)
 	return ..()
 
 /// Release the draft when the occupant, scanner or console goes away.
 /obj/machinery/computer/dna_console/proc/clear_appearance_target()
 	QDEL_NULL(appearance_target)
 	appearance_subject = null
-	target_values = null
 	target_initial_values = null
 	target_initial_identity = null
 	target_initial_features = null
@@ -320,8 +308,17 @@
 		/datum/preference/choiced/facial_hair_gradient = /datum/dna_block/identity/facial_gradient,
 		/datum/preference/color/facial_hair_gradient = /datum/dna_block/identity/facial_gradient_color,
 	)
-	if(identity_blocks[preference.type])
-		return GLOB.dna_identity_blocks[identity_blocks[preference.type]]
+	var/identity_block_type = identity_blocks[preference.type]
+	if(identity_block_type)
+		return GLOB.dna_identity_blocks[identity_block_type]
+
+	var/static/list/feature_blocks_by_key
+	if(isnull(feature_blocks_by_key))
+		feature_blocks_by_key = list()
+		for(var/block_type in GLOB.dna_feature_blocks)
+			var/datum/dna_block/feature/block = GLOB.dna_feature_blocks[block_type]
+			feature_blocks_by_key[block.feature_key] = block
+
 	var/feature_key = preference.savefile_key
 	if(istype(preference, /datum/preference/choiced/species_feature))
 		var/datum/preference/choiced/species_feature/feature = preference
@@ -334,11 +331,7 @@
 		feature_key = FEATURE_TAIL_FISH_COLOR
 	else if(preference.relevant_body_markings && istype(preference, /datum/preference/color))
 		feature_key = preference.relevant_body_markings::dna_color_feature_key
-	for(var/block_type in GLOB.dna_feature_blocks)
-		var/datum/dna_block/feature/block = GLOB.dna_feature_blocks[block_type]
-		if(block.feature_key == feature_key)
-			return block
-	return null
+	return feature_blocks_by_key[feature_key]
 
 
 /obj/machinery/computer/dna_console/ui_interact(mob/user, datum/tgui/ui)
@@ -348,26 +341,7 @@
 	// We can also do some general state processing here too as it's a good
 	//  indication that a player is using the console.
 
-	var/scanner_op = scanner_operational()
-	var/can_modify_occ = can_modify_occupant()
-
-	// Check for connected AND operational scanner.
-	if(scanner_op)
-		can_use_scanner = TRUE
-	else
-		can_use_scanner = FALSE
-		set_connected_scanner(null)
-		is_viable_occupant = FALSE
-
-	// Check for a viable occupant in the scanner.
-	if(can_modify_occ)
-		is_viable_occupant = TRUE
-	else
-		is_viable_occupant = FALSE
-
-
-	// Populates various buffers for passing to tgui
-	build_mutation_list(can_modify_occ)
+	build_mutation_list(can_modify_occupant())
 	build_genetic_makeup_list()
 
 	// Populate variables for passing to tgui interface
@@ -379,9 +353,6 @@
 
 	is_injector_ready = (injector_ready < world.time)
 	time_to_injector = round((injector_ready - world.time)/10)
-
-	is_pulsing = ((genetic_damage_pulse_index > 0) && (genetic_damage_pulse_timer > world.time))
-	time_to_pulse = round((genetic_damage_pulse_timer - world.time)/10)
 
 	is_crispr_ready = (crispr_charges > 0)
 
@@ -397,12 +368,8 @@
 	. += get_asset_datum(/datum/asset/simple/genetics)
 	. += get_asset_datum(/datum/asset/spritesheet_batched/preferences)
 
-/// Read the current scanner occupant's appearance without consulting or writing player preferences.
+/// Build the TGUI appearance panel for a viable human already resolved by ui_data.
 /obj/machinery/computer/dna_console/proc/get_scanner_appearance()
-	if(!can_modify_occupant() || !ishuman(scanner_occupant))
-		clear_appearance_target()
-		return null
-
 	if(!appearance_target || appearance_subject?.resolve() != scanner_occupant || appearance_target.dna.species.type != scanner_occupant.dna.species.type)
 		clear_appearance_target()
 		appearance_subject = WEAKREF(scanner_occupant)
@@ -439,6 +406,40 @@
 		PREFERENCE_CATEGORY_SECONDARY_FEATURES = list(),
 		PREFERENCE_CATEGORY_SUPPLEMENTAL_FEATURES = list(),
 	)
+	var/list/current_values = read_target_appearance_values()
+	var/datum/preferences/dna_appearance/snapshot = new(current_values, scanner_occupant)
+	// The catalog entries are immutable and shared between consoles.
+	var/static/list/catalog_cache = list()
+	var/list/catalog = list()
+	for(var/preference_type in current_values)
+		var/datum/preference/preference = GLOB.preference_entries[preference_type]
+		var/value = current_values[preference_type]
+		if(isnull(value) || !appearance_block(preference) || !preference.is_accessible(snapshot))
+			continue
+
+		var/category = preference.type == /datum/preference/choiced/gender ? PREFERENCE_CATEGORY_SECONDARY_FEATURES : preference.category
+		appearance_data[category][preference.savefile_key] = preference.serialize(value)
+		if(isnull(catalog_cache[preference.savefile_key]))
+			var/list/entry = preference.compile_constant_data() || list()
+			entry["kind"] = istype(preference, /datum/preference/color) ? "color" : "choice"
+			if(preference.type == /datum/preference/choiced/gender)
+				entry["name"] = "Пол"
+				entry["choices"] = list(MALE, FEMALE)
+				entry["display_names"] = list(MALE = "Мужской", FEMALE = "Женский")
+			catalog_cache[preference.savefile_key] = entry
+		catalog[preference.savefile_key] = catalog_cache[preference.savefile_key]
+	qdel(snapshot)
+	appearance_data["catalog"] = catalog
+	return appearance_data
+
+/// Decode the draft without building a catalog or rendering a portrait.
+/obj/machinery/computer/dna_console/proc/read_target_appearance_values()
+	var/static/list/appearance_categories = list(
+		PREFERENCE_CATEGORY_FEATURES,
+		PREFERENCE_CATEGORY_SECONDARY_FEATURES,
+		PREFERENCE_CATEGORY_SUPPLEMENTAL_FEATURES,
+	)
+	var/mob/living/carbon/human/dummy/subject = appearance_target
 	var/obj/item/bodypart/head/subject_head = subject.get_bodypart(BODY_ZONE_HEAD)
 	var/list/current_values = list(
 		/datum/preference/choiced/gender = (subject.dna.species.sexes && !HAS_TRAIT(scanner_occupant, TRAIT_AGENDER)) ? subject.gender : null,
@@ -468,7 +469,7 @@
 
 	for(var/preference_type in GLOB.preference_entries)
 		var/datum/preference/preference = GLOB.preference_entries[preference_type]
-		if(!(preference.category in appearance_data) && preference.type != /datum/preference/choiced/gender)
+		if(!(preference.category in appearance_categories) && preference.type != /datum/preference/choiced/gender)
 			continue
 
 		var/value = current_values[preference_type]
@@ -491,33 +492,16 @@
 				value = subject.dna.features[preference.relevant_body_markings::dna_color_feature_key]
 		current_values[preference_type] = value
 
-	target_values = current_values
 	if(isnull(target_initial_values))
 		target_initial_values = current_values.Copy()
-	var/datum/preferences/dna_appearance/snapshot = new(current_values, scanner_occupant)
-	// Catalogs are immutable and shared; only the subject's values are rebuilt on UI updates.
-	var/static/list/catalog_cache = list()
-	var/list/catalog = list()
-	for(var/preference_type in current_values)
-		var/datum/preference/preference = GLOB.preference_entries[preference_type]
-		var/value = current_values[preference_type]
-		if(isnull(value) || !appearance_block(preference) || !preference.is_accessible(snapshot))
-			continue
+	return current_values
 
-		var/category = preference.type == /datum/preference/choiced/gender ? PREFERENCE_CATEGORY_SECONDARY_FEATURES : preference.category
-		appearance_data[category][preference.savefile_key] = preference.serialize(value)
-		if(isnull(catalog_cache[preference.savefile_key]))
-			var/list/entry = preference.compile_constant_data() || list()
-			entry["kind"] = istype(preference, /datum/preference/color) ? "color" : "choice"
-			if(preference.type == /datum/preference/choiced/gender)
-				entry["name"] = "Пол"
-				entry["choices"] = list(MALE, FEMALE)
-				entry["display_names"] = list(MALE = "Мужской", FEMALE = "Женский")
-			catalog_cache[preference.savefile_key] = entry
-		catalog[preference.savefile_key] = catalog_cache[preference.savefile_key]
-	qdel(snapshot)
-	appearance_data["catalog"] = catalog
-	return appearance_data
+/// Reject delayed UI actions when the scan, subject or draft has changed.
+/obj/machinery/computer/dna_console/proc/matches_appearance_target(list/params)
+	return can_modify_occupant() && ishuman(scanner_occupant) && appearance_target \
+		&& appearance_subject?.resolve() == scanner_occupant \
+		&& appearance_target.dna.species.type == scanner_occupant.dna.species.type \
+		&& params["subject_ref"] == REF(scanner_occupant) && params["target_ref"] == REF(appearance_target)
 
 /// Bake the dummy's height displacement maps, which getFlatIcon does not render, into its cached PNG.
 /obj/machinery/computer/dna_console/proc/render_appearance_portrait(mutable_appearance/portrait, mob/living/carbon/human/dummy/subject)
@@ -528,18 +512,22 @@
 		if(height_filter["type"] != "displace" || !height_filter["icon"])
 			continue
 		var/icon/mask = height_filter["icon"]
+		var/width = flat.Width()
+		var/height = flat.Height()
+		var/mask_width = mask.Width()
+		var/mask_height = mask.Height()
 		var/icon/displaced = icon('icons/blanks/32x32.dmi', "nothing")
-		displaced.Crop(1, 1, flat.Width(), flat.Height())
-		var/mask_x_offset = round((flat.Width() - mask.Width()) / 2)
-		var/mask_y_offset = round((flat.Height() - mask.Height()) / 2)
-		for(var/x in 1 to flat.Width())
-			for(var/y in 1 to flat.Height())
+		displaced.Crop(1, 1, width, height)
+		var/mask_x_offset = round((width - mask_width) / 2)
+		var/mask_y_offset = round((height - mask_height) / 2)
+		for(var/x in 1 to width)
+			for(var/y in 1 to height)
 				var/source_x = x
 				var/source_y = y
 				var/mask_x = x - mask_x_offset
 				var/mask_y = y - mask_y_offset
 				var/mask_color
-				if(mask_x >= 1 && mask_x <= mask.Width() && mask_y >= 1 && mask_y <= mask.Height())
+				if(mask_x >= 1 && mask_x <= mask_width && mask_y >= 1 && mask_y <= mask_height)
 					mask_color = mask.GetPixel(mask_x, mask_y)
 				if(mask_color)
 					var/list/channels = rgb2num(mask_color, COLORSPACE_RGB)
@@ -547,7 +535,7 @@
 						// Height masks contain neutral or fully displaced pixels, without interpolated offsets.
 						source_x -= clamp(channels[1] - 128, -1, 1) * height_filter["size"]
 						source_y -= clamp(channels[2] - 128, -1, 1) * height_filter["size"]
-				if(source_x >= 1 && source_x <= flat.Width() && source_y >= 1 && source_y <= flat.Height())
+				if(source_x >= 1 && source_x <= width && source_y >= 1 && source_y <= height)
 					var/pixel = flat.GetPixel(source_x, source_y)
 					if(pixel)
 						displaced.DrawBox(pixel, x, y, x, y)
@@ -556,24 +544,29 @@
 
 /// Validate editor input against the current draft, then modify only its encoded DNA block.
 /obj/machinery/computer/dna_console/proc/set_target_appearance(list/params)
-	if(genetic_damage_pulse_index)
-		return FALSE
-	var/list/appearance_data = get_scanner_appearance()
-	if(!appearance_data || params["subject_ref"] != REF(scanner_occupant) || params["target_ref"] != REF(appearance_target))
+	if(genetic_damage_pulse_index || !matches_appearance_target(params))
 		return FALSE
 	if(!istext(params["preference"]) || !istext(params["value"]))
 		return FALSE
 	var/datum/preference/preference = GLOB.preference_entries_by_key[params["preference"]]
-	if(!preference || !(preference.savefile_key in appearance_data["catalog"]))
+	if(!preference)
+		return FALSE
+
+	var/datum/dna_block/block = appearance_block(preference)
+	if(!block)
+		return FALSE
+	var/list/current_values = read_target_appearance_values()
+	var/current_value = current_values[preference.type]
+	if(isnull(current_value))
 		return FALSE
 	if(preference.type == /datum/preference/choiced/gender && !(params["value"] in list(MALE, FEMALE)))
 		return FALSE
-	var/datum/preferences/dna_appearance/snapshot = new(target_values, scanner_occupant)
+	var/datum/preferences/dna_appearance/snapshot = new(current_values, scanner_occupant)
 	if(!preference.is_accessible(snapshot) || !preference.is_valid(params["value"], snapshot))
 		qdel(snapshot)
 		return FALSE
 	var/value = preference.deserialize(params["value"], snapshot)
-	if(preference.serialize(value) == preference.serialize(target_values[preference.type]))
+	if(preference.serialize(value) == preference.serialize(current_value))
 		qdel(snapshot)
 		return TRUE
 	if(preference.type == /datum/preference/color/heterochromatic)
@@ -581,7 +574,6 @@
 	else
 		preference.apply_to_human(appearance_target, value, snapshot)
 	qdel(snapshot)
-	var/datum/dna_block/block = appearance_block(preference)
 	var/is_identity = istype(block, /datum/dna_block/identity)
 	var/old_hash = is_identity ? appearance_target.dna.unique_identity : appearance_target.dna.unique_features
 	var/new_block = block.unique_block(appearance_target)
@@ -622,8 +614,8 @@
 	// This block of code generates the huge data structure passed to the tgui
 	// interface for displaying all the various bits of console/scanner data
 	// Should all be very self-explanatory
-	data["isScannerConnected"] = can_use_scanner
-	if(can_use_scanner)
+	data["isScannerConnected"] = scanner_operational()
+	if(data["isScannerConnected"])
 		data["scannerOpen"] = connected_scanner.state_open
 		data["scannerLocked"] = connected_scanner.locked
 		data["pulseStrength"] = pulse_strength
@@ -639,11 +631,17 @@
 			else
 				data["stdDevAcc"] = "<38 %"
 
-	data["isViableSubject"] = is_viable_occupant
-	data["appearance"] = get_scanner_appearance()
+	var/can_modify = can_modify_occupant()
+	data["isViableSubject"] = can_modify
+	if(can_modify && ishuman(scanner_occupant))
+		data["appearance"] = get_scanner_appearance()
+	else
+		clear_appearance_target()
+		data["appearance"] = null
 	data["targetUNI"] = appearance_target?.dna.unique_identity
 	data["targetUF"] = appearance_target?.dna.unique_features
-	if(is_viable_occupant)
+	if(can_modify)
+		data["subjectRef"] = REF(scanner_occupant)
 		data["subjectName"] = scanner_occupant.name
 		if(scanner_occupant.transformation_timer)
 			data["subjectStatus"] = STATUS_TRANSFORMING
@@ -659,7 +657,10 @@
 		var/datum/status_effect/genetic_damage/genetic_damage = scanner_occupant.has_status_effect(/datum/status_effect/genetic_damage)
 		data["subjectDamage"] = genetic_damage ? round((genetic_damage.total_damage / genetic_damage.minimum_before_tox_damage) * 100, 0.1) : 0
 	else
+		data["subjectRef"] = null
 		data["subjectName"] = null
+		data["subjectUNI"] = null
+		data["subjectUF"] = null
 		data["subjectStatus"] = null
 		data["subjectHealth"] = null
 		data["subjectDamage"] = null
@@ -675,8 +676,8 @@
 	data["scrambleSeconds"] = time_to_scramble
 	data["jokerSeconds"] = time_to_joker
 	data["injectorSeconds"] = time_to_injector
-	data["isPulsing"] = is_pulsing
-	data["timeToPulse"] = time_to_pulse
+	data["isPulsing"] = genetic_damage_pulse_index > 0
+	data["timeToPulse"] = max(0, CEILING((genetic_damage_pulse_timer - world.time) / (1 SECONDS), 1))
 	data["geneticMakeupCooldown"] = COOLDOWN_TIMELEFT(src, enzyme_copy_timer) / 10
 
 	if(diskette != null)
@@ -734,8 +735,7 @@
 
 	switch(action)
 		if("rotate_appearance_target")
-			var/list/appearance_data = get_scanner_appearance()
-			if(!appearance_data || params["subject_ref"] != REF(scanner_occupant) || params["target_ref"] != REF(appearance_target))
+			if(!matches_appearance_target(params))
 				return FALSE
 			appearance_direction = turn(appearance_direction, -90)
 			portrait_appearance = null
@@ -743,8 +743,7 @@
 		if("makeup_pulse_differences")
 			if(genetic_damage_pulse_index)
 				return FALSE
-			var/list/appearance_data = get_scanner_appearance()
-			if(!appearance_data || params["subject_ref"] != REF(scanner_occupant) || params["target_ref"] != REF(appearance_target))
+			if(!matches_appearance_target(params))
 				return FALSE
 			var/list/positions = list()
 			for(var/type in list(GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY, GENETIC_DAMAGE_PULSE_UNIQUE_FEATURES))
@@ -1766,32 +1765,24 @@
 		// params["index"] - The BYOND index of the Unique Identity string to
 		//  attempt to modify
 		if("makeup_pulse")
-			// GUARD CHECK - Can we genetically modify the occupant? Includes scanner
-			//  operational guard checks.
-			if(genetic_damage_pulse_index || !can_modify_occupant())
-				return
+			if(genetic_damage_pulse_index || !can_modify_occupant() || params["subject_ref"] != REF(scanner_occupant))
+				return FALSE
 
-			// Set the appropriate timer, string, and index to pulse. This is then managed
-			//  later on in process()
 			var/type = params["type"]
 			if(type != GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY && type != GENETIC_DAMAGE_PULSE_UNIQUE_FEATURES)
 				return FALSE
+			var/len = length(type == GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY ? scanner_occupant.dna.unique_identity : scanner_occupant.dna.unique_features)
+			var/index = isnum(params["index"]) ? params["index"] : text2num(params["index"])
+			if(!isnum(index) || index != round(index) || index < 1 || index > len)
+				return FALSE
+
 			genetic_damage_pulse_subject = WEAKREF(scanner_occupant)
 			genetic_damage_pulse_type = type
-			var/len
-			switch(type)
-				if("ui")
-					len = length(scanner_occupant.dna.unique_identity)
-				if("uf")
-					len = length(scanner_occupant.dna.unique_features)
-			genetic_damage_pulse_timer = world.time + (pulse_duration*10)
-			genetic_damage_pulse_index = WRAP(text2num(params["index"]), 1, len+1)
+			genetic_damage_pulse_timer = world.time + pulse_duration SECONDS
+			genetic_damage_pulse_index = index
+			connected_scanner.use_energy(connected_scanner.active_power_usage)
 			begin_processing()
-			if(connected_scanner)
-				connected_scanner.use_energy(connected_scanner.active_power_usage)
-			else
-				use_energy(active_power_usage)
-			return
+			return TRUE
 
 		// Cancels the delayed action - In this context it is not the genetic damage
 		//  pulse from "makeup_pulse", which can not be cancelled. It is instead
@@ -2157,35 +2148,17 @@
 #undef DNA_INJECTOR_FLAG_NAME
 #undef DNA_INJECTOR_FLAG_BLOOD
 
-/**
- * Checks if there is a valid DNA Scanner occupant for genetic modification
- *
-	* Checks if there is a valid subject in the DNA Scanner that can be genetically
-	* modified. Will set the scanner occupant var as part of this check.
-	* Requires that the scanner can be operated and will return early if it can't
- */
+/// Resolve the current living carbon and check whether the scanner can modify its DNA.
 /obj/machinery/computer/dna_console/proc/can_modify_occupant()
-	// GUARD CHECK - We always want to perform the scanner operational check as
-	//  part of checking if we can modify the occupant.
-	// We can never modify the occupant of a broken scanner.
-	if(!scanner_operational())
+	var/mob/living/carbon/occupant = connected_scanner?.occupant
+	if(!scanner_operational() || !istype(occupant) || QDELETED(occupant))
+		scanner_occupant = null
 		return FALSE
 
-	if(!connected_scanner.occupant)
+	scanner_occupant = occupant
+	if(!occupant.has_dna())
 		return FALSE
-
-	scanner_occupant = connected_scanner.occupant
-
-		// Check validity of occupent for DNA Modification
-		// DNA Modification:
-		//   requires DNA
-		//    this DNA can not be bad
-		//   is done via genetic damage bursts, so genetic damage immune carbons are not viable
-		// And the DNA Scanner itself must have a valid scan level
-	if(scanner_occupant.has_dna() && !HAS_TRAIT(scanner_occupant, TRAIT_GENELESS) && !HAS_TRAIT(scanner_occupant, TRAIT_BADDNA) || (connected_scanner.scan_level == 3))
-		return TRUE
-
-	return FALSE
+	return connected_scanner.scan_level == 3 || (!HAS_TRAIT(occupant, TRAIT_GENELESS) && !HAS_TRAIT(occupant, TRAIT_BADDNA))
 
 /**
  * Checks for adjacent DNA scanners and connects when it finds a viable one
@@ -2241,18 +2214,17 @@
 			to_chat(connected_scanner.occupant, span_notice("Начинается перенос ДНК!"))
 		delayed_action = null
 
-/**
- * Called by connected DNA Scanners when their doors open.
- *
-	* Clears enzyme pulse operations, stops processing and nulls the current
-	* scanner occupant var.
- */
-/obj/machinery/computer/dna_console/proc/on_scanner_open()
-	clear_appearance_target()
-	// If we had a genetic damage pulse action ongoing, we want to stop this.
-	// Imagine it being like a microwave stopping when you open the door.
-	cancel_genetic_damage_pulse()
+/// Discard subject-specific work when the scanner opens or its occupant changes.
+/obj/machinery/computer/dna_console/proc/reset_scanner_subject()
 	scanner_occupant = null
+	cancel_genetic_damage_pulse()
+	clear_appearance_target()
+
+/obj/machinery/computer/dna_console/proc/on_scanner_occupant_changed(obj/machinery/dna_scannernew/scanner, atom/movable/new_occupant)
+	SIGNAL_HANDLER
+
+	if(scanner.occupant != new_occupant)
+		reset_scanner_subject()
 
 /**
  * Builds the genetic makeup list which will be sent to tgui interface.
@@ -2664,29 +2636,20 @@
 
 /// Apply the same random impulse used by an individual DNA button to one position.
 /obj/machinery/computer/dna_console/proc/pulse_genetic_position(type, index)
-	var/len
-	switch(type)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY)
-			len = length(scanner_occupant.dna.unique_identity)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_FEATURES)
-			len = length(scanner_occupant.dna.unique_features)
+	var/is_identity = type == GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY
+	var/datum/dna/dna = scanner_occupant.dna
+	var/sequence = is_identity ? dna.unique_identity : dna.unique_features
+	var/len = length(sequence)
+	if(index > len)
+		return
 
-	var/num = randomize_GENETIC_DAMAGE_accuracy(index, pulse_duration + (connected_scanner.precision_coeff ** 2), len)
-
-	var/hex
-	switch(type)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY)
-			hex = copytext(scanner_occupant.dna.unique_identity, num, num+1)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_FEATURES)
-			hex = copytext(scanner_occupant.dna.unique_features, num, num+1)
-
-	hex = scramble(hex, pulse_strength, pulse_duration)
-
-	switch(type)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_IDENTITY)
-			scanner_occupant.dna.unique_identity = copytext(scanner_occupant.dna.unique_identity, 1, num) + hex + copytext(scanner_occupant.dna.unique_identity, num + 1)
-		if(GENETIC_DAMAGE_PULSE_UNIQUE_FEATURES)
-			scanner_occupant.dna.unique_features = copytext(scanner_occupant.dna.unique_features, 1, num) + hex + copytext(scanner_occupant.dna.unique_features, num + 1)
+	var/position = randomize_GENETIC_DAMAGE_accuracy(index, pulse_duration + (connected_scanner.precision_coeff ** 2), len)
+	var/hex = scramble(copytext(sequence, position, position + 1), pulse_strength)
+	sequence = copytext(sequence, 1, position) + hex + copytext(sequence, position + 1)
+	if(is_identity)
+		dna.unique_identity = sequence
+	else
+		dna.unique_features = sequence
 
 /**
  * Sets the default state for the tgui interface.
@@ -2721,16 +2684,20 @@
 		diskette.forceMove(drop_location())
 	diskette = null
 
-/obj/machinery/computer/dna_console/proc/set_connected_scanner(new_scanner)
-	cancel_genetic_damage_pulse()
-	clear_appearance_target()
+/// Move scanner subscriptions and reset work that belonged to the old link.
+/obj/machinery/computer/dna_console/proc/set_connected_scanner(obj/machinery/dna_scannernew/new_scanner)
+	if(connected_scanner == new_scanner)
+		return
+
+	reset_scanner_subject()
 	if(connected_scanner)
-		UnregisterSignal(connected_scanner, COMSIG_QDELETING)
+		UnregisterSignal(connected_scanner, list(COMSIG_QDELETING, COMSIG_MACHINERY_SET_OCCUPANT))
 		if(connected_scanner.linked_console == src)
 			connected_scanner.set_linked_console(null)
 	connected_scanner = new_scanner
 	if(connected_scanner)
 		RegisterSignal(connected_scanner, COMSIG_QDELETING, PROC_REF(react_to_scanner_del))
+		RegisterSignal(connected_scanner, COMSIG_MACHINERY_SET_OCCUPANT, PROC_REF(on_scanner_occupant_changed))
 		connected_scanner.set_linked_console(src)
 
 /obj/machinery/computer/dna_console/proc/react_to_scanner_del(datum/source)

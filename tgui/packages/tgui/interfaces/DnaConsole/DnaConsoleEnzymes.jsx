@@ -335,52 +335,34 @@ const PulseSettings = () => {
 };
 
 const PulseBoard = (props) => {
-  const { act } = useBackend();
-  const { subjectBlock = [], targetBlock, type, name } = props;
-  // Build blocks of buttons of unique enzymes
+  const { act, data } = useBackend();
+  const { targetBlock, type, name } = props;
+  const subjectBlock = props.subjectBlock ?? '';
   const blocks = [];
-  let buffer = [];
-  for (let i = 0; i < subjectBlock.length; i++) {
-    const char = subjectBlock.charAt(i);
-    // Push a button into the buffer
-    const button = (
-      <Button
-        fluid
-        key={i}
-        textAlign="center"
-        content={char}
-        color={
-          targetBlock &&
-          subjectBlock.slice(i - (i % 3), i - (i % 3) + 3) !==
-            targetBlock.slice(i - (i % 3), i - (i % 3) + 3)
-            ? 'good'
-            : undefined
-        }
-        tooltip={
-          targetBlock
-            ? `Цель: ${targetBlock.slice(i - (i % 3), i - (i % 3) + 3)}`
-            : undefined
-        }
-        onClick={() =>
-          act('makeup_pulse', {
-            index: i + 1,
-            type: type,
-          })
-        }
-      />
+  for (let start = 0; start < subjectBlock.length; start += 3) {
+    const source = subjectBlock.slice(start, start + 3);
+    const target = targetBlock?.slice(start, start + 3);
+    blocks.push(
+      <Box key={start} inline width="22px" mx="1px">
+        {[...source].map((character, offset) => (
+          <Button
+            fluid
+            key={offset}
+            textAlign="center"
+            content={character}
+            color={target && source !== target ? 'good' : undefined}
+            tooltip={target ? `Цель: ${target}` : undefined}
+            onClick={() =>
+              act('makeup_pulse', {
+                subject_ref: data.subjectRef,
+                index: start + offset + 1,
+                type,
+              })
+            }
+          />
+        ))}
+      </Box>,
     );
-    buffer.push(button);
-    // Create a block from the current buffer
-    if (buffer.length >= 3) {
-      const block = (
-        <Box inline width="22px" mx="1px">
-          {buffer}
-        </Box>
-      );
-      blocks.push(block);
-      // Clear the buffer
-      buffer = [];
-    }
   }
   return (
     <Section fill scrollable title={name} position="relative">

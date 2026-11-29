@@ -220,11 +220,13 @@ GLOBAL_LIST_INIT(oilfry_blacklisted_items, typecacheof(list(
 /obj/machinery/deepfryer/attack_hand(mob/living/user, list/modifiers)
 	if(frying)
 		to_chat(user, span_notice("Вы вытаскиваете [frying.declent_ru(ACCUSATIVE)] из [declent_ru(GENITIVE)]."))
-		var/obj/item/food/breaded_vox/batch = frying
-		var/perfectly_fried = cook_time >= KFV_FRYING_TIME && cook_time < FRYING_TIME_BURNT
-		frying.forceMove(drop_location())
 		var/obj/item/removed_item = frying
-		if(perfectly_fried && istype(batch) && !QDELETED(batch))
+		var/obj/item/food/breaded_vox/batch = removed_item
+		var/pack_batch = istype(batch) && cook_time >= KFV_FRYING_TIME && cook_time < FRYING_TIME_BURNT
+		removed_item.forceMove(drop_location())
+		if(QDELETED(removed_item))
+			return
+		if(pack_batch)
 			removed_item = batch.pack_servings()
 		if(Adjacent(user) && !issilicon(user))
 			user.put_in_hands(removed_item)

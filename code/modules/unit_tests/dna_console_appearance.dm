@@ -22,8 +22,6 @@
 	subject.dna.update_dna_identity()
 	scanner.open_machine()
 	TEST_ASSERT(scanner.close_machine(subject), "The subject must enter the real scanner.")
-	console.can_use_scanner = console.scanner_operational()
-	console.is_viable_occupant = console.can_modify_occupant()
 	var/original_features = json_encode(subject.dna.features)
 	var/original_identity = subject.dna.unique_identity
 	var/original_unique_features = subject.dna.unique_features
@@ -194,11 +192,9 @@
 	ipc.update_body(is_creating = TRUE)
 	scanner.open_machine()
 	TEST_ASSERT(scanner.close_machine(ipc), "The IPC must enter the scanner.")
-	console.is_viable_occupant = console.can_modify_occupant()
 	data = console.ui_data(operator)
 	TEST_ASSERT_NULL(data["appearance"], "The appearance panel must preserve the scanner's ordinary DNA restrictions.")
 	scanner.scan_level = 3
-	console.is_viable_occupant = console.can_modify_occupant()
 	data = console.ui_data(operator)
 	appearance_data = data["appearance"]
 	TEST_ASSERT_NOTNULL(appearance_data, "An IPC must supply appearance data.")
@@ -258,7 +254,6 @@
 			TEST_ASSERT_EQUAL(marking.draw_color, "#2468ac", "The actual fixed Vox marking overlay must use the selected color.")
 
 	scanner.open_machine()
-	console.is_viable_occupant = console.can_modify_occupant()
 	data = console.ui_data(operator)
 	TEST_ASSERT_NULL(data["appearance"], "An empty scanner must clear the appearance panel.")
 	TEST_ASSERT_NULL(console.appearance_target, "Removing the subject must delete the owned preview body.")
@@ -284,8 +279,6 @@
 	subject.dna.features -= FEATURE_VULPKANIN_LIMB_MARKINGS
 	scanner.open_machine()
 	TEST_ASSERT(scanner.close_machine(subject), "The vulpkanin must enter the real scanner.")
-	console.can_use_scanner = TRUE
-	console.is_viable_occupant = console.can_modify_occupant()
 	var/list/data = console.ui_data(operator)
 	var/datum/tgui/editor_ui = allocate(/datum/tgui, operator, console, "DnaConsole")
 	editor_ui.status = UI_INTERACTIVE
@@ -319,3 +312,51 @@
 	foreign.dna.unique_features = data["targetUF"]
 	foreign.updateappearance(mutcolor_update = TRUE)
 	TEST_ASSERT_NULL(foreign.dna.features[FEATURE_VULPKANIN_LIMB_MARKINGS], "A human must not gain an unsupported vulp marking key from feature DNA.")
+
+
+/// An upgraded scanner can bypass DNA traits, but still needs an actual genome.
+/datum/unit_test/dna_console_appearance/no_dna/Run()
+	var/mob/living/carbon/human/operator = allocate(/mob/living/carbon/human/consistent)
+	var/obj/machinery/dna_scannernew/scanner = allocate(/obj/machinery/dna_scannernew, run_loc_floor_bottom_left)
+	var/obj/machinery/computer/dna_console/console = allocate(/obj/machinery/computer/dna_console, run_loc_floor_top_right)
+	console.set_connected_scanner(scanner)
+	scanner.set_is_operational(TRUE)
+	scanner.scan_level = 3
+	var/mob/living/carbon/alien/adult/hunter/subject = allocate(/mob/living/carbon/alien/adult/hunter)
+	TEST_ASSERT_NULL(subject.has_dna(), "This subject must lack DNA.")
+	scanner.open_machine()
+	TEST_ASSERT(scanner.close_machine(subject), "The scanner must close on the subject.")
+	TEST_ASSERT(!console.can_modify_occupant(), "A level-three scanner cannot modify a subject without DNA.")
+	var/list/data = console.ui_data(operator)
+	TEST_ASSERT(!data["isViableSubject"], "The UI must report a subject without DNA as unavailable.")
+	TEST_ASSERT_NULL(data["appearance"], "The editor must not offer a draft for a subject without DNA.")
+
+/// A pulse submitted from the previous subject's screen must leave the new subject alone.
+/datum/unit_test/dna_console_appearance/stale_pulse/Run()
+	var/mob/living/carbon/human/operator = allocate(/mob/living/carbon/human/consistent)
+	var/obj/machinery/dna_scannernew/scanner = allocate(/obj/machinery/dna_scannernew, run_loc_floor_bottom_left)
+	var/obj/machinery/computer/dna_console/console = allocate(/obj/machinery/computer/dna_console, run_loc_floor_top_right)
+	console.set_connected_scanner(scanner)
+	scanner.set_is_operational(TRUE)
+	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human/consistent)
+	var/mob/living/carbon/human/replacement = allocate(/mob/living/carbon/human/consistent)
+	var/datum/tgui/editor_ui = allocate(/datum/tgui, operator, console, "DnaConsole")
+	editor_ui.status = UI_INTERACTIVE
+	scanner.open_machine()
+	TEST_ASSERT(scanner.close_machine(subject), "The first subject must enter the scanner.")
+	var/list/pulse = list("subject_ref" = REF(subject), "type" = "ui", "index" = 1)
+
+	scanner.open_machine()
+	TEST_ASSERT(scanner.close_machine(replacement), "The replacement must enter the scanner.")
+	TEST_ASSERT(!console.ui_act("makeup_pulse", pulse, editor_ui), "A stale request must not queue irradiation for the replacement.")
+	pulse["subject_ref"] = REF(replacement)
+	pulse["index"] = 0
+	TEST_ASSERT(!console.ui_act("makeup_pulse", pulse, editor_ui), "An out-of-range position must not be wrapped to another position.")
+	pulse["index"] = 1
+	TEST_ASSERT(console.ui_act("makeup_pulse", pulse, editor_ui), "A current request for a valid position must start irradiation.")
+	var/list/data = console.ui_data(operator)
+	TEST_ASSERT(data["isPulsing"], "The UI must report the pulse as active immediately.")
+	replacement.forceMove(run_loc_floor_top_right)
+	data = console.ui_data(operator)
+	TEST_ASSERT(!data["isPulsing"], "Removing the subject without opening the scanner must cancel irradiation.")
+	TEST_ASSERT(!data["isViableSubject"], "The scanner UI must clear the extracted subject.")

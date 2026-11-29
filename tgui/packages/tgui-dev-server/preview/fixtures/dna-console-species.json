@@ -19,6 +19,7 @@
     "scannerOpen": false,
     "scannerLocked": true,
     "isViableSubject": true,
+    "subjectRef": "preview-dna-console-species",
     "subjectName": "Тестовый унати с длинным названием внешности",
     "subjectHealth": 100,
     "subjectDamage": 0,
