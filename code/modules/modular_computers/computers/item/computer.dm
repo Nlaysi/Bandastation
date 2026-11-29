@@ -813,7 +813,7 @@
 	saved_identification = name || stored_id?.registered_name || saved_identification
 	saved_job = job_name || stored_id?.assignment || saved_job
 	if(job_role || stored_id || job_name)
-		var/datum/job/imprinted_role = SSjob.get_job(job_role || stored_id?.get_trim_assignment() || job_name)
+		var/datum/job/imprinted_role = SSjob.get_job(job_role || job_name || stored_id?.get_role_assignment())
 		saved_job_role = imprinted_role?.title
 	SEND_SIGNAL(src, COMSIG_MODULAR_PDA_IMPRINT_UPDATED, saved_identification, saved_job)
 	UpdateDisplay()

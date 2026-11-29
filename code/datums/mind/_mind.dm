@@ -508,9 +508,7 @@
 
 /// Returns a validated display title without changing the actual assigned role.
 /datum/mind/proc/get_job_title()
-	if(istext(assigned_job_title) && (assigned_job_title in assigned_role?.alt_titles))
-		return assigned_job_title
-	return assigned_role?.title
+	return assigned_role?.get_alt_title(assigned_job_title) || assigned_role?.title
 
 ///Sets your holy role, giving/taking away traits related to if you're gaining/losing it.
 /datum/mind/proc/set_holy_role(new_holy_role)

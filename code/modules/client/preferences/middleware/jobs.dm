@@ -17,7 +17,7 @@
 		return FALSE
 	if(chosen_title == job.title)
 		preferences.alt_job_titles -= job.title
-	else if(chosen_title in job.alt_titles)
+	else if(job.get_alt_title(chosen_title))
 		preferences.alt_job_titles[job.title] = chosen_title
 	else
 		return FALSE

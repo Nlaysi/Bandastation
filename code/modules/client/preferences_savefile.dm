@@ -405,21 +405,8 @@ SAVEFILE UPDATING/VERSIONING - 'Simplified', or rather, more coder-friendly ~Car
 		for(var/job_title in saved_alt_titles)
 			if(!istext(job_title))
 				continue
-			var/datum/job/job = SSjob.get_job(job_title)
-			var/list/allowed_titles
-			if(job?.title == job_title && (job in SSjob.joinable_occupations))
-				allowed_titles = job.alt_titles
-			else if(isnull(job))
-				// A map-disabled job still has a valid definition and must retain its saved choice.
-				for(var/datum/job/job_type as anything in subtypesof(/datum/job))
-					if(initial(job_type.title) != job_title || !(initial(job_type.job_flags) & JOB_NEW_PLAYER_JOINABLE))
-						continue
-					var/datum/job/unavailable_job = new job_type
-					allowed_titles = unavailable_job.alt_titles
-					qdel(unavailable_job)
-					break
 			var/chosen_title = saved_alt_titles[job_title]
-			if(istext(chosen_title) && (chosen_title in allowed_titles))
+			if(istext(chosen_title) && (chosen_title in SSjob.get_job_alt_titles(job_title)))
 				alt_job_titles[job_title] = chosen_title
 	if(isnull(job_preferences))
 		job_preferences = savefile.get_entry("job_preferences")

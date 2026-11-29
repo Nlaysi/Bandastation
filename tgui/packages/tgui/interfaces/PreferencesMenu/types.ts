@@ -202,11 +202,6 @@ export type PreferencesMenuData = {
     }
   >;
   job_preferences: JobPreference[];
-  away_missions?: {
-    name: string;
-    color: string;
-    roles: { title: string; description: string; slots: number }[];
-  }[];
 
   keybindings: Record<string, string[]>;
   overflow_role: string;

@@ -62,4 +62,4 @@
 	if(job_outfit::pda_slot)
 		var/obj/item/modular_computer/pda/pda = human.get_item_by_slot(job_outfit::pda_slot)
 		if(istype(pda))
-			pda.imprint_id(human.real_name, public_title)
+			pda.imprint_id(human.real_name, public_title, title)
