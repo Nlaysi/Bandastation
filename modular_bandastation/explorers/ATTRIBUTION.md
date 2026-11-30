@@ -70,6 +70,12 @@
 лицензия графики CC BY-SA 3.0. Расстановка хранилищ повторяет [EVA эксплореров Sierra](https://github.com/SierraBay/SierraBay12/blob/c5ad038ddf56f54c7e7f3bfc11883cd28e6e2037/maps/sierra/machinery/machinery.dm);
 броня, замедление и модули — на системе MOD TG.
 
+Видовые спрайты вульпканинов в `mod_worn_vulpkanin.dmi` адаптированы из перечисленных выше
+моделей `mod_worn.dmi`. Ушные кожухи, секции шлема для морды, подкладка, рукавицы и сапоги
+подогнаны под силуэты из `icons/bandastation/mob/species/vulpkanin/bodyparts.dmi`.
+Сегменты чехла хвоста нарисованы по форме Default из `sprite_accessories/tails.dmi` того же вида.
+Использованы цвета соответствующей экспедиционной модели. Лицензия графики CC BY-SA 3.0.
+
 ## Полевое снаряжение
 
 Из того же коммита SierraBay/SierraBay12 без изменения пикселей:

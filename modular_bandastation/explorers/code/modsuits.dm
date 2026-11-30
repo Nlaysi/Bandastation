@@ -1,3 +1,5 @@
+#define EXPEDITION_VULPKANIN_WORN_ICON 'modular_bandastation/explorers/icons/mod_worn_vulpkanin.dmi'
+
 /// Field suit of the expedition corps, the Exoplanet Exploration Unit voidsuit of SierraBay.
 /datum/mod_theme/expedition
 	name = "expedition"
@@ -51,6 +53,45 @@
 			),
 		),
 	)
+
+/datum/mod_theme/expedition/set_up_parts(obj/item/mod/control/mod, skin)
+	. = ..()
+	for(var/obj/item/part as anything in mod.get_parts())
+		part.worn_icon_species = part.worn_icon_species.Copy()
+		part.worn_icon_species[SPECIES_VULPKANIN] = EXPEDITION_VULPKANIN_WORN_ICON
+
+/// Finds the deployed expedition chestplate that fits this limb and the tail actually attached to it.
+/proc/get_vulpkanin_tail_chestplate(obj/item/bodypart/limb)
+	RETURN_TYPE(/obj/item/clothing/suit/mod)
+	var/mob/living/carbon/human/wearer = limb?.owner
+	if(!istype(wearer) || limb.limb_id != SPECIES_VULPKANIN)
+		return null
+	var/obj/item/clothing/suit/mod/chestplate = wearer.wear_suit
+	// The suit slot is cleared after dropped() refreshes the limb's equipment texture.
+	if(!istype(chestplate) || !(chestplate.item_flags & IN_INVENTORY) || chestplate.worn_icon_species?[SPECIES_VULPKANIN] != EXPEDITION_VULPKANIN_WORN_ICON)
+		return null
+	var/obj/item/organ/tail = wearer.get_organ_slot(ORGAN_SLOT_EXTERNAL_TAIL)
+	if(istype(tail?.bodypart_overlay?.sprite_datum, /datum/sprite_accessory/tails/vulpkanin/fluffy))
+		return chestplate
+	return null
+
+/// The fitted helmet has a full liner even when its visor is open.
+/obj/item/bodypart/head/vulpkanin/proc/wearing_expedition_helmet()
+	var/obj/item/helmet = owner?.get_item_by_slot(ITEM_SLOT_HEAD)
+	return (helmet?.item_flags & IN_INVENTORY) && helmet.worn_icon_species?[SPECIES_VULPKANIN] == EXPEDITION_VULPKANIN_WORN_ICON
+
+/obj/item/bodypart/head/vulpkanin/get_hair_overlays(dropped)
+	if(!dropped && wearing_expedition_helmet())
+		return list()
+	return ..()
+
+/obj/item/bodypart/head/vulpkanin/generate_icon_key()
+	. = ..()
+	// A head cache change also refreshes the separate hair layer on equip and removal.
+	if(wearing_expedition_helmet())
+		. += "expedition_helmet"
+
+#undef EXPEDITION_VULPKANIN_WORN_ICON
 
 /datum/armor/mod_theme_expedition
 	melee = 30
