@@ -25,33 +25,11 @@
 	insert_tail_markings(bodypart_owner)
 
 /datum/bodypart_overlay/mutant/tail/vulpkanin
+	parent_type = /datum/bodypart_overlay/mutant/tail/expedition_fitted
 	feature_key = FEATURE_VULPKANIN_TAIL
 
 /datum/bodypart_overlay/mutant/tail/vulpkanin/get_global_feature_list()
 	return SSaccessories.feature_list[FEATURE_VULPKANIN_TAIL]
-
-/datum/bodypart_overlay/mutant/tail/vulpkanin/can_draw_on_bodypart(obj/item/bodypart/bodypart_owner, mob/living/carbon/owner)
-	return ..() || !isnull(get_vulpkanin_tail_chestplate(bodypart_owner))
-
-/datum/bodypart_overlay/mutant/tail/vulpkanin/icon_render_key(obj/item/bodypart/limb)
-	var/obj/item/clothing/suit/mod/chestplate = get_vulpkanin_tail_chestplate(limb)
-	if(!chestplate)
-		return ..()
-	. = list(chestplate.icon_state)
-	if(chestplate.color)
-		. += json_encode(chestplate.color)
-	if(chestplate.cached_color_filter)
-		. += json_encode(chestplate.cached_color_filter)
-
-/datum/bodypart_overlay/mutant/tail/vulpkanin/get_overlay(obj/item/bodypart/limb, layer_index, layer_real)
-	var/obj/item/clothing/suit/mod/chestplate = get_vulpkanin_tail_chestplate(limb)
-	if(!chestplate)
-		return ..()
-	var/cover_state = "[replacetext(chestplate.icon_state, chestplate.base_icon_state, "tail")]-[layer_index]"
-	var/mutable_appearance/cover = mutable_appearance(chestplate.worn_icon_species[SPECIES_VULPKANIN], cover_state, layer = layer_real)
-	. = list()
-	.[chestplate.color_atom_overlay(cover)] = NONE
-	.[emissive_blocker(cover.icon, cover_state, limb, layer_real)] = LIMB_OVERLAY_META
 
 /obj/item/organ/tail/vulpkanin/on_bodypart_insert(obj/item/bodypart/bodypart)
 	var/data = ..()
@@ -100,7 +78,7 @@
 	return SSaccessories.feature_list[FEATURE_VULPKANIN_TAIL_MARKINGS]
 
 /datum/bodypart_overlay/mutant/vulpkanin_tail_markings/can_draw_on_bodypart(obj/item/bodypart/bodypart_owner, mob/living/carbon/owner)
-	return ..() && !get_vulpkanin_tail_chestplate(bodypart_owner)
+	return ..() && !get_expedition_tail_chestplate(bodypart_owner)
 
 /datum/bodypart_overlay/mutant/vulpkanin_tail_markings/override_color(rgb_value)
 	return tail_markings_color
